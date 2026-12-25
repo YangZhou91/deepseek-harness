@@ -169,7 +169,7 @@ function responseFacts(
  *   delay and request identifier; without one the error text is classified.
  * @returns the mapped harness reason. Recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
- *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
+ *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no usable content maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
@@ -191,13 +191,13 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
 
   switch (message.stopReason) {
     case 'stop':
-      // A terminal stop that produced no content blocks is a degenerate
-      // provider completion, not a successful (empty) assistant message.
-      if (message.content.length === 0) {
+      // Reasoning and blank text alone leave the turn without an answer or a tool call.
+      if (message.content.every(block => block.type === 'thinking'
+        || (block.type === 'text' && block.text.trim() === ''))) {
         return {
           kind: 'error',
           failure: {
-            message: `model "${message.model}" returned a completed response with no content`,
+            message: `model "${message.model}" returned a completed response with no usable content`,
             code: EMPTY_RESPONSE_CODE,
           },
         }

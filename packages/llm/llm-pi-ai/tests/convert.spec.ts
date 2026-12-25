@@ -882,15 +882,31 @@ describe('mapStopReason / mapUsage', () => {
     expect(mapStopReason(assistant({ stopReason: 'stop' }))).toEqual({
       kind: 'error',
       failure: {
-        message: 'model "deepseek-v4-flash" returned a completed response with no content',
+        message: 'model "deepseek-v4-flash" returned a completed response with no usable content',
         code: EMPTY_RESPONSE_CODE,
       },
     })
   })
 
-  it('keeps a thinking-only stop successful (any block counts as content)', () => {
-    expect(mapStopReason(assistant({ stopReason: 'stop', content: [{ type: 'thinking', thinking: 'mull' }] })))
-      .toEqual({ kind: 'stop' })
+  it('classifies thinking alone or with blank text as a retryable empty stop', () => {
+    const thinking = { type: 'thinking', thinking: 'mull' } as const
+    const blank = { type: 'text', text: ' \n\t' } as const
+    for (const content of [[thinking], [thinking, blank], [blank]]) {
+      expect(mapStopReason(assistant({ stopReason: 'stop', content })))
+        .toMatchObject({ kind: 'error', failure: { code: EMPTY_RESPONSE_CODE } })
+    }
+    expect(resolveRetryPolicy(undefined, 'llm-pi-ai')).toMatchObject({
+      mode: 'normal', retryableCodes: expect.arrayContaining([EMPTY_RESPONSE_CODE]),
+    })
+  })
+
+  it('keeps a stop with an answer or a tool call after thinking successful', () => {
+    const thinking = { type: 'thinking', thinking: 'mull' } as const
+    const answer = { type: 'text', text: 'ok' } as const
+    const call = { type: 'toolCall', id: 'c1', name: 'f', arguments: {} } as const
+    for (const content of [[thinking, answer], [thinking, call]]) {
+      expect(mapStopReason(assistant({ stopReason: 'stop', content }))).toEqual({ kind: 'stop' })
+    }
   })
 
   it('defaults the error message when pi-ai omits it', () => {
